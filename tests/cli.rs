@@ -258,6 +258,20 @@ fn cloudflare_auth_and_provider_env() {
         "cfut_valid_token_123|acc123"
     );
 
+    // secret get reads raw secret bytes to stdout
+    let get_out = Command::new(env!("CARGO_BIN_EXE_services-ship"))
+        .current_dir(p)
+        .args(["secret", "get", "providers/cloudflare/api-token"])
+        .env("PATH", &path_env)
+        .env("SERVICES_SHIP_HOME", &home)
+        .output()
+        .unwrap();
+    assert!(get_out.status.success(), "{get_out:?}");
+    assert_eq!(
+        String::from_utf8(get_out.stdout).unwrap(),
+        "cfut_valid_token_123\n"
+    );
+
     // logout removes the local vault secret
     let logout = Command::new(env!("CARGO_BIN_EXE_services-ship"))
         .current_dir(p)

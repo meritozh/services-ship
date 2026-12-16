@@ -38,6 +38,9 @@ pub enum Secret {
     Set {
         key: String,
     },
+    Get {
+        key: String,
+    },
     Export {
         key: String,
         #[arg(long)]
@@ -242,6 +245,12 @@ impl Store {
         }
     }
     pub fn secret(&self, action: Secret) -> Result<()> {
+        if let Secret::Get { key } = action {
+            use std::io::Write;
+            let data = self.read_secret(&key)?;
+            io::stdout().write_all(&data)?;
+            return Ok(());
+        }
         self.check()?;
         match action {
             Secret::List => run(self.git().args([
@@ -260,6 +269,7 @@ impl Store {
                 ensure!(!data.is_empty(), "empty secret");
                 write(&self.key(&key)?, &data)
             }
+            Secret::Get { .. } => unreachable!(),
             Secret::Import { key, file } => write(&self.key(&key)?, &fs::read(file)?),
             Secret::Export { key, file } => {
                 ensure!(!file.exists(), "destination exists");

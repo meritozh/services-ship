@@ -33,7 +33,7 @@ services-ship deploy web
 services-ship web greet world
 ```
 
-Only run trusted workspaces. Commands execute with your local privileges in the service directory. They receive SHIP_ROOT, SHIP_SERVICE, SHIP_DATA and any service-level [env] entries. Pass --dir to work from another directory.
+Only run trusted workspaces. Commands execute with your local privileges in the service directory. They receive SHIP_ROOT, SHIP_SERVICE, SHIP_DATA, SHIP_BIN (and SHIP_ACCOUNT when configured), plus any service-level [env] entries. Pass --dir to work from another directory.
 
 ## Selection
 

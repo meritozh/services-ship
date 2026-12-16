@@ -211,6 +211,12 @@ impl Repo {
             .env("SHIP_ROOT", &self.root)
             .env("SHIP_SERVICE", n)
             .env("SHIP_DATA", self.root.join(".local/services").join(n));
+        if let Ok(exe) = env::current_exe() {
+            c.env("SHIP_BIN", exe);
+        }
+        if let Some(account) = &self.account {
+            c.env("SHIP_ACCOUNT", account);
+        }
         self.provider_env(&mut c);
         c.envs(&s.env);
         c

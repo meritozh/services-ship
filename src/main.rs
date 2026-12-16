@@ -261,6 +261,9 @@ fn main() -> Result<()> {
         other => other,
     };
     let mut repo = Repo::discover()?;
+    if cli.account.is_some() {
+        repo.account = cli.account.clone();
+    }
     let selected = |n: Option<&str>| -> Result<Vec<String>> {
         if n.is_some() || repo.current.is_some() {
             Ok(vec![repo.one(n)?.to_owned()])
