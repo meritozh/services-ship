@@ -218,6 +218,29 @@ impl Store {
         }
         Ok(path)
     }
+    pub fn read_secret(&self, key: &str) -> Result<Vec<u8>> {
+        ensure!(
+            self.path.is_dir(),
+            "vault not synced; run services-ship vault sync"
+        );
+        let path = self.key(key)?;
+        fs::read(&path).with_context(|| format!("missing secret {key} in vault {}", self.account))
+    }
+    pub fn write_secret(&self, key: &str, data: &[u8]) -> Result<()> {
+        self.check()?;
+        ensure!(!data.is_empty(), "empty secret");
+        write(&self.key(key)?, data)
+    }
+    pub fn delete_secret(&self, key: &str) -> Result<bool> {
+        self.check()?;
+        let path = self.key(key)?;
+        if path.exists() {
+            fs::remove_file(path)?;
+            Ok(true)
+        } else {
+            Ok(false)
+        }
+    }
     pub fn secret(&self, action: Secret) -> Result<()> {
         self.check()?;
         match action {

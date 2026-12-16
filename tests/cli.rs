@@ -106,3 +106,170 @@ fn refuses_public_vault_before_clone() {
     assert!(String::from_utf8_lossy(&out.stderr).contains("vault must be PRIVATE"));
     assert!(!d.path().join(".local/accounts/test").exists());
 }
+
+#[test]
+fn cloudflare_auth_and_provider_env() {
+    use std::{io::Write, os::unix::fs::PermissionsExt, process::Stdio};
+    let d = workspace();
+    let p = d.path();
+    fs::write(
+        p.join("services-ship.toml"),
+        "[workspace]\naccount='personal'\n[providers.cloudflare]\ntoken_secret='providers/cloudflare/api-token'\naccount_id='acc123'\n[services]\na='a'\n",
+    )
+    .unwrap();
+    fs::write(
+        p.join("a/service.toml"),
+        "[service]\nname='a'\n[commands]\ncheck=['sh','-c','printf \"%s|%s\" \"$CLOUDFLARE_API_TOKEN\" \"$TF_VAR_cloudflare_account_id\"']\n",
+    )
+    .unwrap();
+
+    // Set up a mock private vault under SERVICES_SHIP_HOME
+    let home = p.join(".local/home");
+    let vault = home.join("vaults/personal");
+    fs::create_dir_all(home.join("accounts")).unwrap();
+    fs::create_dir_all(&vault).unwrap();
+    fs::write(home.join("accounts/personal"), "org/vault").unwrap();
+    fs::write(home.join("active"), "personal").unwrap();
+    for args in [
+        vec!["init", "-q", "-b", "main"],
+        vec![
+            "remote",
+            "add",
+            "origin",
+            "https://github.com/org/vault.git",
+        ],
+    ] {
+        assert!(
+            Command::new("git")
+                .current_dir(&vault)
+                .args(args)
+                .status()
+                .unwrap()
+                .success()
+        );
+    }
+
+    // Mock gh and curl in a private bin dir
+    let bin = p.join(".local/bin");
+    fs::create_dir_all(&bin).unwrap();
+    let gh = bin.join("gh");
+    fs::write(&gh, "#!/bin/sh\necho PRIVATE\n").unwrap();
+    fs::set_permissions(&gh, fs::Permissions::from_mode(0o700)).unwrap();
+    let curl = bin.join("curl");
+    fs::write(
+        &curl,
+        "#!/bin/sh\nbody=$(cat)\ncase \"$body\" in\n  *'Bearer cfut_valid_token_123'*) echo '{\"success\":true,\"result\":{\"status\":\"active\"}}' ;;\n  *) echo '{\"success\":false}' >&2; exit 22 ;;\nesac\n",
+    )
+    .unwrap();
+    fs::set_permissions(&curl, fs::Permissions::from_mode(0o700)).unwrap();
+    let path_env = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap());
+
+    // Invalid token is rejected and not written to vault
+    let mut bad = Command::new(env!("CARGO_BIN_EXE_services-ship"))
+        .current_dir(p)
+        .args(["auth", "login", "cloudflare"])
+        .env("PATH", &path_env)
+        .env("SERVICES_SHIP_HOME", &home)
+        .env_remove("CLOUDFLARE_API_TOKEN")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    bad.stdin.take().unwrap().write_all(b"bad_token\n").unwrap();
+    assert!(!bad.wait_with_output().unwrap().status.success());
+    assert!(
+        !vault
+            .join("secrets/providers/cloudflare/api-token")
+            .exists()
+    );
+
+    // Valid token is verified and stored in vault
+    let mut good = Command::new(env!("CARGO_BIN_EXE_services-ship"))
+        .current_dir(p)
+        .args(["auth", "login", "cloudflare"])
+        .env("PATH", &path_env)
+        .env("SERVICES_SHIP_HOME", &home)
+        .env_remove("CLOUDFLARE_API_TOKEN")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    good.stdin
+        .take()
+        .unwrap()
+        .write_all(b"cfut_valid_token_123\n")
+        .unwrap();
+    let good_out = good.wait_with_output().unwrap();
+    assert!(good_out.status.success(), "{good_out:?}");
+    assert_eq!(
+        fs::read_to_string(vault.join("secrets/providers/cloudflare/api-token")).unwrap(),
+        "cfut_valid_token_123\n"
+    );
+
+    // auth status reads from vault and verifies
+    let status = Command::new(env!("CARGO_BIN_EXE_services-ship"))
+        .current_dir(p)
+        .args(["auth", "status", "cloudflare"])
+        .env("PATH", &path_env)
+        .env("SERVICES_SHIP_HOME", &home)
+        .env_remove("CLOUDFLARE_API_TOKEN")
+        .output()
+        .unwrap();
+    assert!(status.status.success(), "{status:?}");
+    assert_eq!(
+        String::from_utf8(status.stdout).unwrap(),
+        "cloudflare token active\n"
+    );
+
+    // Service custom command receives token and account_id from vault + manifest
+    let svc = Command::new(env!("CARGO_BIN_EXE_services-ship"))
+        .current_dir(p)
+        .args(["a", "check"])
+        .env("PATH", &path_env)
+        .env("SERVICES_SHIP_HOME", &home)
+        .env_remove("CLOUDFLARE_API_TOKEN")
+        .output()
+        .unwrap();
+    assert!(svc.status.success(), "{svc:?}");
+    assert_eq!(
+        String::from_utf8(svc.stdout).unwrap(),
+        "cfut_valid_token_123|acc123"
+    );
+
+    // exec also receives token from vault
+    let exec_out = Command::new(env!("CARGO_BIN_EXE_services-ship"))
+        .current_dir(p)
+        .args([
+            "exec",
+            "sh",
+            "-c",
+            "printf '%s|%s' \"$CLOUDFLARE_API_TOKEN\" \"$TF_VAR_cloudflare_account_id\"",
+        ])
+        .env("PATH", &path_env)
+        .env("SERVICES_SHIP_HOME", &home)
+        .env_remove("CLOUDFLARE_API_TOKEN")
+        .output()
+        .unwrap();
+    assert!(exec_out.status.success(), "{exec_out:?}");
+    assert_eq!(
+        String::from_utf8(exec_out.stdout).unwrap(),
+        "cfut_valid_token_123|acc123"
+    );
+
+    // logout removes the local vault secret
+    let logout = Command::new(env!("CARGO_BIN_EXE_services-ship"))
+        .current_dir(p)
+        .args(["auth", "logout", "cloudflare"])
+        .env("PATH", &path_env)
+        .env("SERVICES_SHIP_HOME", &home)
+        .output()
+        .unwrap();
+    assert!(logout.status.success(), "{logout:?}");
+    assert!(
+        !vault
+            .join("secrets/providers/cloudflare/api-token")
+            .exists()
+    );
+}

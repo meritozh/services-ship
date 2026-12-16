@@ -23,8 +23,16 @@ pub struct Gcp {
     pub zone: String,
 }
 #[derive(Deserialize, Default)]
+pub struct Cloudflare {
+    #[serde(default)]
+    pub token_secret: Option<String>,
+    #[serde(default)]
+    pub account_id: Option<String>,
+}
+#[derive(Deserialize, Default)]
 struct Providers {
     gcp: Option<Gcp>,
+    cloudflare: Option<Cloudflare>,
 }
 #[derive(Deserialize)]
 struct Manifest {
@@ -61,6 +69,8 @@ pub struct Repo {
     shared: Vec<PathBuf>,
     pub services: BTreeMap<String, Service>,
     pub gcp: Option<Gcp>,
+    pub cloudflare: Option<Cloudflare>,
+    pub cloudflare_token: Option<String>,
     pub current: Option<String>,
 }
 fn load<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T> {
@@ -105,6 +115,8 @@ impl Repo {
             account: m.workspace.account,
             shared: m.workspace.shared,
             gcp: m.providers.gcp,
+            cloudflare: m.providers.cloudflare,
+            cloudflare_token: None,
         })
     }
     pub fn one<'a>(&'a self, arg: Option<&'a str>) -> Result<&'a str> {
@@ -176,6 +188,22 @@ impl Repo {
         let stamp = self.state(n);
         Ok(!stamp.try_exists()? || fs::read_to_string(stamp)? != self.fingerprint(n)?)
     }
+    pub fn provider_env(&self, c: &mut Command) {
+        if let Some(g) = &self.gcp {
+            c.env("CLOUDSDK_CORE_PROJECT", &g.project)
+                .env("CLOUDSDK_COMPUTE_ZONE", &g.zone)
+                .env("TF_VAR_project", &g.project)
+                .env("TF_VAR_zone", &g.zone);
+        }
+        if let Some(cf) = &self.cloudflare {
+            if let Some(token) = &self.cloudflare_token {
+                c.env("CLOUDFLARE_API_TOKEN", token);
+            }
+            if let Some(account_id) = &cf.account_id {
+                c.env("TF_VAR_cloudflare_account_id", account_id);
+            }
+        }
+    }
     pub fn base(&self, n: &str, program: &str) -> Command {
         let s = &self.services[n];
         let mut c = Command::new(program);
@@ -183,12 +211,7 @@ impl Repo {
             .env("SHIP_ROOT", &self.root)
             .env("SHIP_SERVICE", n)
             .env("SHIP_DATA", self.root.join(".local/services").join(n));
-        if let Some(g) = &self.gcp {
-            c.env("CLOUDSDK_CORE_PROJECT", &g.project)
-                .env("CLOUDSDK_COMPUTE_ZONE", &g.zone)
-                .env("TF_VAR_project", &g.project)
-                .env("TF_VAR_zone", &g.zone);
-        }
+        self.provider_env(&mut c);
         c.envs(&s.env);
         c
     }

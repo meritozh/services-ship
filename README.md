@@ -43,7 +43,7 @@ Inputs include tracked and untracked non-ignored files in the service directory 
 
 ## Infrastructure and tools
 
-Add an optional [infra] table with directory = "infra" to a service. Plan, deploy and destroy run Terraform init then plan, apply or destroy respectively before the matching command. Terraform retains its approval prompts. Check plans and state before applying. A [providers.gcp] table with project and zone in services-ship.toml supplies gcloud and Terraform variables to services. Use auth login gcp for gcloud and Application Default Credentials.
+Add an optional [infra] table with directory = "infra" to a service. Plan, deploy and destroy run Terraform init then plan, apply or destroy respectively before the matching command. Terraform retains its approval prompts. Check plans and state before applying. A [providers.gcp] table with project and zone in services-ship.toml supplies gcloud and Terraform variables to services. Use auth login gcp for gcloud and Application Default Credentials. An optional [providers.cloudflare] table (with token_secret, defaulting to providers/cloudflare/api-token, and optional account_id) verifies and loads CLOUDFLARE_API_TOKEN from the active vault (or an explicit environment variable) for exec, setup, doctor and service commands; pipe a token to auth login cloudflare to verify and save it to the vault, then run vault backup.
 
 Optional services-ship.lock entries use this schema. Supply the real release URL and lowercase checksum for the target platform.
 
