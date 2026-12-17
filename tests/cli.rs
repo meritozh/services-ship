@@ -287,3 +287,43 @@ fn cloudflare_auth_and_provider_env() {
             .exists()
     );
 }
+
+#[test]
+fn default_vault_lives_under_dot_vault() {
+    let d = workspace();
+    let fake_home = d.path().join("fake-home");
+    let config_dir = fake_home.join(".config/services-ship");
+    let vault = fake_home.join(".vault/services-ship/personal");
+    fs::create_dir_all(config_dir.join("accounts")).unwrap();
+    fs::create_dir_all(vault.join("secrets/demo")).unwrap();
+    fs::write(config_dir.join("accounts/personal"), "org/vault").unwrap();
+    fs::write(config_dir.join("active"), "personal").unwrap();
+    fs::write(vault.join("secrets/demo/token"), "from-dot-vault").unwrap();
+
+    let out = Command::new(env!("CARGO_BIN_EXE_services-ship"))
+        .current_dir(d.path())
+        .args(["secret", "get", "demo/token"])
+        .env("HOME", &fake_home)
+        .env_remove("SERVICES_SHIP_HOME")
+        .env_remove("SERVICES_SHIP_VAULT_DIR")
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(String::from_utf8(out.stdout).unwrap(), "from-dot-vault");
+
+    let custom_vault_root = d.path().join("custom-vaults");
+    let custom_secret = custom_vault_root.join("personal/secrets/demo/token");
+    fs::create_dir_all(custom_secret.parent().unwrap()).unwrap();
+    fs::write(&custom_secret, "from-override").unwrap();
+
+    let out = Command::new(env!("CARGO_BIN_EXE_services-ship"))
+        .current_dir(d.path())
+        .args(["secret", "get", "demo/token"])
+        .env("HOME", &fake_home)
+        .env_remove("SERVICES_SHIP_HOME")
+        .env("SERVICES_SHIP_VAULT_DIR", &custom_vault_root)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(String::from_utf8(out.stdout).unwrap(), "from-override");
+}

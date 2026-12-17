@@ -1,4 +1,4 @@
-use crate::{home, name, read, relative, run, write};
+use crate::{home, name, read, relative, run, vaults_dir, write};
 use anyhow::{Context, Result, bail, ensure};
 use clap::Subcommand;
 use std::{
@@ -117,7 +117,7 @@ pub fn open(selected: Option<String>) -> Result<Store> {
     name(&n)?;
     let repo = fs::read_to_string(h.join("accounts").join(&n)).context("unknown account")?;
     Ok(Store {
-        path: h.join("vaults").join(&n),
+        path: vaults_dir()?.join(&n),
         account: n,
         repo,
     })
@@ -158,7 +158,9 @@ impl Store {
     pub fn sync(&self) -> Result<()> {
         if !self.path.exists() {
             private(&self.repo)?;
-            fs::create_dir_all(self.path.parent().unwrap())?;
+            let parent = self.path.parent().unwrap();
+            fs::create_dir_all(parent)?;
+            fs::set_permissions(parent, fs::Permissions::from_mode(0o700))?;
             run(Command::new("git")
                 .args([
                     "-c",

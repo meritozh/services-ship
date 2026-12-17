@@ -55,10 +55,17 @@ pub fn relative(p: &Path) -> Result<()> {
     Ok(())
 }
 pub fn home() -> Result<PathBuf> {
-    Ok(env::var_os("SERVICES_SHIP_HOME")
-        .map(PathBuf::from)
-        .unwrap_or(
-            PathBuf::from(env::var_os("HOME").context("missing HOME")?)
-                .join(".config/services-ship"),
-        ))
+    if let Some(dir) = env::var_os("SERVICES_SHIP_HOME").filter(|v| !v.is_empty()) {
+        return Ok(PathBuf::from(dir));
+    }
+    Ok(PathBuf::from(env::var_os("HOME").context("missing HOME")?).join(".config/services-ship"))
+}
+pub fn vaults_dir() -> Result<PathBuf> {
+    if let Some(dir) = env::var_os("SERVICES_SHIP_VAULT_DIR").filter(|v| !v.is_empty()) {
+        return Ok(PathBuf::from(dir));
+    }
+    if let Some(dir) = env::var_os("SERVICES_SHIP_HOME").filter(|v| !v.is_empty()) {
+        return Ok(PathBuf::from(dir).join("vaults"));
+    }
+    Ok(PathBuf::from(env::var_os("HOME").context("missing HOME")?).join(".vault/services-ship"))
 }

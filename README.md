@@ -72,7 +72,7 @@ services-ship secret list
 services-ship secret export web/config --file /path/to/new-file
 ```
 
-Secrets are **plaintext in Git history**. Anyone with repository read access can retrieve past versions. Keep the repository private, restrict access and rotate exposed credentials. Choose an account via --account, workspace.account or account use, in that order. Local data lives under ~/.config/services-ship or SERVICES_SHIP_HOME. Import and set (stdin) change local files until vault backup commits and pushes them. Sync uses fast-forward pulls. Services do not receive secrets automatically.
+Secrets are **plaintext in Git history**. Anyone with repository read access can retrieve past versions. Keep the repository private, restrict access and rotate exposed credentials. Choose an account via --account, workspace.account or account use, in that order. Account configuration lives under ~/.config/services-ship (or SERVICES_SHIP_HOME), and synced vaults live under ~/.vault/services-ship (or SERVICES_SHIP_VAULT_DIR, or SERVICES_SHIP_HOME/vaults when SERVICES_SHIP_HOME is set). Import and set (stdin) change local files until vault backup commits and pushes them. Sync uses fast-forward pulls. Services do not receive secrets automatically.
 
 ## Development
 
